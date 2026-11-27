@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.next/
+coverage/
+*.tsbuildinfo
+.DS_Store
+.vercel
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# assignment brief (not ours to publish); sample PDFs are kept as test fixtures
+docs/PEP Brands FDE Technical Assignment.pdf

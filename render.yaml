@@ -1,0 +1,27 @@
+# Render Blueprint for the NestJS API (free plan, Singapore — close to Supabase Mumbai).
+services:
+  - type: web
+    name: pep-po-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: apps/api
+    # --include=dev: NODE_ENV=production would otherwise skip the Nest CLI/TypeScript needed to build.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run start:prod
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: STORAGE_BUCKET
+        value: po-pdfs
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
