@@ -15,7 +15,10 @@ import { fileURLToPath } from 'node:url';
 const BASE = (process.env.BASE_URL ?? 'http://localhost:4000').replace(/\/$/, '');
 const PASSWORD = process.env.SEED_USER_PASSWORD;
 if (!PASSWORD) throw new Error('SEED_USER_PASSWORD is not set');
-const SAMPLE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../docs/sample_1_digital.pdf'));
+const DOCS = join(dirname(fileURLToPath(import.meta.url)), '../../../docs');
+const pdfFile = (name) => readFileSync(join(DOCS, name));
+// Garbled sample → always an empty manual DRAFT, so test POs never collide on PO number.
+const SAMPLE = pdfFile('sample_4_garbled.pdf');
 const RUN = Date.now().toString(36).toUpperCase();
 
 let passed = 0;
@@ -41,12 +44,16 @@ async function login(username, password = PASSWORD) {
   return { ...r, cookie: r.setCookie?.split(';')[0] };
 }
 
-async function newPo(cookie, fields) {
-  const u = await call(cookie, 'POST', '/api/pos/upload-url', { fileName: 'test.pdf' });
+async function uploadPdf(cookie, bytes, fileName = 'test.pdf') {
+  const u = await call(cookie, 'POST', '/api/pos/upload-url', { fileName });
   if (u.status !== 200) throw new Error(`upload-url ${u.status} ${JSON.stringify(u.body)}`);
-  const put = await fetch(u.body.signedUrl, { method: 'PUT', headers: { 'content-type': 'application/pdf' }, body: SAMPLE });
+  const put = await fetch(u.body.signedUrl, { method: 'PUT', headers: { 'content-type': 'application/pdf' }, body: bytes });
   if (!put.ok) throw new Error(`storage PUT ${put.status} ${await put.text()}`);
-  const c = await call(cookie, 'POST', '/api/pos', { filePath: u.body.path, fileName: 'test.pdf' });
+  return call(cookie, 'POST', '/api/pos', { filePath: u.body.path, fileName });
+}
+
+async function newPo(cookie, fields) {
+  const c = await uploadPdf(cookie, SAMPLE);
   if (c.status !== 201) throw new Error(`create ${c.status} ${JSON.stringify(c.body)}`);
   if (!fields) return c.body;
   const e = await call(cookie, 'PUT', `/api/pos/${c.body.id}`, fields);
@@ -176,6 +183,27 @@ const pdf = await fetch(r.body.url);
 expect('link serves the original PDF', pdf.ok && (await pdf.arrayBuffer()).byteLength === SAMPLE.length);
 const u = await call(c2, 'POST', '/api/pos/upload-url', { fileName: 'x.pdf' });
 expect("cannot claim another user's upload path", (await call(c1, 'POST', '/api/pos', { filePath: u.body.path, fileName: 'x.pdf' })).status === 403);
+
+console.log('\nPart 1 — reading the sample PDFs through the API');
+r = await uploadPdf(c1, pdfFile('sample_1_digital.pdf'), 'sample_1_digital.pdf');
+if (r.status === 201) {
+  expect('sample 1 → text_layer, 5 line items, totals match', r.body.extractionMethod === 'text_layer' && r.body.lineItems.length === 5 && r.body.checks.totalsMatch === true && r.body.poNumber === 'PO-2026-001');
+  expect('sample 1 → description wrap joined', r.body.lineItems[3].description.endsWith('Walnut Shell 250g'));
+} else {
+  expect('sample 1 → already loaded earlier (409 duplicate)', r.status === 409);
+}
+r = await uploadPdf(c2, pdfFile('sample_3_resent.pdf'), 'sample_3_resent.pdf');
+expect('sample 3 (re-sent PO-2026-001, other creator) → 409 duplicate', r.status === 409 && /already exists/.test(r.body?.message), JSON.stringify(r.body));
+r = await uploadPdf(c2, pdfFile('sample_2_mismatch.pdf'), 'sample_2_mismatch.pdf');
+if (r.status === 201) {
+  expect('sample 2 → total mismatch flagged on documentTotal', r.body.checks.totalsMatch === false && r.body.checks.issues.some((i) => i.code === 'po_maths'));
+  expect('sample 2 → submit blocked (422)', (await call(c2, 'POST', `/api/pos/${r.body.id}/submit`)).status === 422);
+} else {
+  expect('sample 2 → already loaded earlier (409 duplicate)', r.status === 409);
+}
+r = await uploadPdf(c1, SAMPLE, 'sample_4_garbled.pdf');
+expect('sample 4 → manual, empty form, clear message', r.status === 201 && r.body.extractionMethod === 'manual' && r.body.poNumber === null && /garbled/.test(r.body.extractionNote));
+expect('non-PDF upload rejected', (await uploadPdf(c1, Buffer.from('hello, not a pdf'), 'x.pdf')).status === 400);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
