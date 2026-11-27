@@ -1,0 +1,181 @@
+#!/usr/bin/env node
+/**
+ * End-to-end check of every server-side rule in the brief (section 3 + check 5),
+ * using direct HTTP calls — exactly what a curl/Postman user could do.
+ *
+ *   BASE_URL=http://localhost:4000 SEED_USER_PASSWORD=... node scripts/rules-e2e.mjs
+ *   (or: npm run test:rules, which loads .env)
+ *
+ * Creates POs numbered TEST-<run>-n. Remove them later with `npm run db:reset-pos`.
+ */
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const BASE = (process.env.BASE_URL ?? 'http://localhost:4000').replace(/\/$/, '');
+const PASSWORD = process.env.SEED_USER_PASSWORD;
+if (!PASSWORD) throw new Error('SEED_USER_PASSWORD is not set');
+const SAMPLE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../docs/sample_1_digital.pdf'));
+const RUN = Date.now().toString(36).toUpperCase();
+
+let passed = 0;
+let failed = 0;
+function expect(name, cond, detail = '') {
+  if (cond) { passed++; console.log(`  ✓ ${name}`); }
+  else { failed++; console.log(`  ✗ ${name} ${detail}`); }
+}
+
+async function call(cookie, method, path, body) {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: { ...(cookie ? { cookie } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let json = null;
+  try { json = await res.json(); } catch { /* 204 */ }
+  return { status: res.status, body: json, setCookie: res.headers.get('set-cookie') };
+}
+
+async function login(username, password = PASSWORD) {
+  const r = await call(null, 'POST', '/api/auth/login', { username, password });
+  return { ...r, cookie: r.setCookie?.split(';')[0] };
+}
+
+async function newPo(cookie, fields) {
+  const u = await call(cookie, 'POST', '/api/pos/upload-url', { fileName: 'test.pdf' });
+  if (u.status !== 200) throw new Error(`upload-url ${u.status} ${JSON.stringify(u.body)}`);
+  const put = await fetch(u.body.signedUrl, { method: 'PUT', headers: { 'content-type': 'application/pdf' }, body: SAMPLE });
+  if (!put.ok) throw new Error(`storage PUT ${put.status} ${await put.text()}`);
+  const c = await call(cookie, 'POST', '/api/pos', { filePath: u.body.path, fileName: 'test.pdf' });
+  if (c.status !== 201) throw new Error(`create ${c.status} ${JSON.stringify(c.body)}`);
+  if (!fields) return c.body;
+  const e = await call(cookie, 'PUT', `/api/pos/${c.body.id}`, fields);
+  if (e.status !== 200) throw new Error(`edit ${e.status} ${JSON.stringify(e.body)}`);
+  return e.body;
+}
+
+const good = (n) => ({
+  poNumber: `TEST-${RUN}-${n}`,
+  poDate: '15-11-2026',
+  vendorName: 'ABC Industries',
+  documentTotal: '₹1,24,500.00',
+  lineItems: [
+    { sku: 'MC-001', description: 'Body Wash 200ml', quantity: '500', unitPrice: '₹120.00', lineTotal: '₹60,000.00' },
+    { sku: 'MC-014', description: 'Coffee Face Scrub 100g', quantity: '300', unitPrice: '95', lineTotal: '28,500' },
+    { sku: 'HY-203', description: 'Sunscreen SPF50 50ml', quantity: '200', unitPrice: 'Rs. 180', lineTotal: 'INR 36,000' },
+  ],
+});
+
+console.log(`Testing ${BASE} (run ${RUN})\n`);
+
+console.log('Rule 1 — no valid login → 401');
+expect('GET /api/pos without cookie → 401', (await call(null, 'GET', '/api/pos')).status === 401);
+expect('forged cookie → 401', (await call('po_session=abc.def.ghi', 'GET', '/api/pos')).status === 401);
+expect('wrong password → 401', (await login('creator1', 'wrong-password')).status === 401);
+expect('unknown user → 401 (same message)', (await login('nobody')).body?.message === 'Invalid username or password.');
+expect('/health is public → 200', (await call(null, 'GET', '/health')).status === 200);
+
+const c1 = (await login('creator1')).cookie;
+const c2 = (await login('creator2')).cookie;
+const ap = (await login('approver1')).cookie;
+const ld = (await login('lead1')).cookie;
+expect('all four test users can log in', c1 && c2 && ap && ld);
+expect('password hash never returned', !JSON.stringify((await call(c1, 'GET', '/api/auth/me')).body).includes('hash'));
+
+console.log('\nChecks on submit (server re-runs them)');
+const A = await newPo(c1, { ...good(1), documentTotal: '₹1,42,500.00' }); // sample 2 mismatch
+expect('new PO is DRAFT', A.status === 'DRAFT');
+expect('mismatch flagged on save (totalsMatch=false)', A.checks.totalsMatch === false);
+let r = await call(c1, 'POST', `/api/pos/${A.id}/submit`);
+expect('submit with wrong total → 422', r.status === 422, JSON.stringify(r.body));
+expect('422 names the field documentTotal', r.body?.issues?.some((i) => i.field === 'documentTotal'));
+r = await call(c1, 'PUT', `/api/pos/${A.id}`, { ...good(1), lineItems: [{ ...good(1).lineItems[0], quantity: 'lots' }] });
+expect('unparseable quantity → 422 with field', r.status === 422 && r.body.issues[0].field === 'lineItems.0.quantity');
+r = await call(c1, 'PUT', `/api/pos/${A.id}`, good(1));
+expect('fixed values accepted, all money formats parsed the same', r.status === 200 && r.body.checks.ok && r.body.documentTotal === '124500.00');
+expect('date stored as ISO', r.body.poDate === '2026-11-15');
+
+console.log('\nRule 4 — creators only see/change their own POs');
+expect('creator2 GET creator1 PO → 404', (await call(c2, 'GET', `/api/pos/${A.id}`)).status === 404);
+expect('creator2 PUT creator1 PO → 404', (await call(c2, 'PUT', `/api/pos/${A.id}`, good(1))).status === 404);
+expect('creator2 submit creator1 PO → 404', (await call(c2, 'POST', `/api/pos/${A.id}/submit`)).status === 404);
+expect('creator2 file link of creator1 PO → 404', (await call(c2, 'GET', `/api/pos/${A.id}/file`)).status === 404);
+expect("creator2's list doesn't include it", !(await call(c2, 'GET', '/api/pos')).body.items.some((p) => p.id === A.id));
+expect('approver cannot see a DRAFT → 404', (await call(ap, 'GET', `/api/pos/${A.id}`)).status === 404);
+expect('invalid id → 400', (await call(c1, 'GET', '/api/pos/not-a-uuid')).status === 400);
+
+r = await call(c1, 'POST', `/api/pos/${A.id}/submit`);
+expect('creator submits → SUBMITTED', r.status === 200 && r.body.status === 'SUBMITTED');
+expect('SUBMITTED is locked: edit → 409', (await call(c1, 'PUT', `/api/pos/${A.id}`, good(1))).status === 409);
+expect('double submit → 409', (await call(c1, 'POST', `/api/pos/${A.id}/submit`)).status === 409);
+
+console.log('\nRule 2 — only Approvers approve/reject');
+expect('creator1 approve → 403', (await call(c1, 'POST', `/api/pos/${A.id}/approve`)).status === 403);
+expect('creator2 reject → 403', (await call(c2, 'POST', `/api/pos/${A.id}/reject`, { reason: 'x' })).status === 403);
+expect('creator2 review queue → 403', (await call(c2, 'GET', '/api/pos?scope=review')).status === 403);
+
+console.log('\nRule 7 — approvers see SUBMITTED from all creators, cannot edit');
+expect('approver queue includes it', (await call(ap, 'GET', '/api/pos?scope=review')).body.items.some((p) => p.id === A.id));
+expect('approver GET → 200', (await call(ap, 'GET', `/api/pos/${A.id}`)).status === 200);
+expect('approver PUT → 403', (await call(ap, 'PUT', `/api/pos/${A.id}`, good(1))).status === 403);
+
+console.log('\nRule 6 — reject needs a reason');
+expect('no reason → 400', (await call(ap, 'POST', `/api/pos/${A.id}/reject`, {})).status === 400);
+expect('blank reason → 400', (await call(ap, 'POST', `/api/pos/${A.id}/reject`, { reason: '   ' })).status === 400);
+r = await call(ap, 'POST', `/api/pos/${A.id}/reject`, { reason: 'Rate for MC-001 should be ₹115' });
+expect('reject with reason → REJECTED', r.status === 200 && r.body.status === 'REJECTED' && r.body.rejectionReason);
+
+console.log('\nResubmit flow');
+r = await call(c1, 'PUT', `/api/pos/${A.id}`, { ...good(1), documentTotal: '122000', lineItems: [{ ...good(1).lineItems[0], unitPrice: '115', lineTotal: '57500' }, ...good(1).lineItems.slice(1)] });
+expect('REJECTED PO is editable by creator', r.status === 200, JSON.stringify(r.body));
+r = await call(c1, 'POST', `/api/pos/${A.id}/submit`);
+expect('resubmit → SUBMITTED', r.status === 200 && r.body.status === 'SUBMITTED');
+
+console.log('\nRule 5 — only SUBMITTED can be decided; no second approve');
+r = await call(ap, 'POST', `/api/pos/${A.id}/approve`);
+expect('approve → APPROVED', r.status === 200 && r.body.status === 'APPROVED');
+expect('second approve → 409', (await call(ap, 'POST', `/api/pos/${A.id}/approve`)).status === 409);
+expect('reject after approve → 409', (await call(ap, 'POST', `/api/pos/${A.id}/reject`, { reason: 'late' })).status === 409);
+expect('APPROVED is final: edit → 409', (await call(c1, 'PUT', `/api/pos/${A.id}`, good(1))).status === 409);
+
+console.log('\nAction history');
+const hist = (await call(c1, 'GET', `/api/pos/${A.id}`)).body.history.map((h) => h.action).join(',');
+expect('history = CREATE,SUBMIT,REJECT,RESUBMIT,APPROVE', hist === 'CREATE,SUBMIT,REJECT,RESUBMIT,APPROVE', hist);
+const histFull = (await call(c1, 'GET', `/api/pos/${A.id}`)).body.history;
+expect('each entry has who + server time', histFull.every((h) => h.by && h.at));
+expect('reject remark stored', histFull.find((h) => h.action === 'REJECT')?.remark?.includes('₹115'));
+
+console.log('\nRule 3 — nobody approves their own PO (lead1 = Creator + Approver)');
+const B = await newPo(ld, good(2));
+await call(ld, 'POST', `/api/pos/${B.id}/submit`);
+expect('lead1 approve own PO → 403', (await call(ld, 'POST', `/api/pos/${B.id}/approve`)).status === 403);
+expect('lead1 reject own PO → 403', (await call(ld, 'POST', `/api/pos/${B.id}/reject`, { reason: 'x' })).status === 403);
+expect('lead1 UI flag canDecide=false on own PO', (await call(ld, 'GET', `/api/pos/${B.id}`)).body.permissions.canDecide === false);
+const C = await newPo(c1, good(3));
+await call(c1, 'POST', `/api/pos/${C.id}/submit`);
+expect("lead1 can approve someone else's PO", (await call(ld, 'POST', `/api/pos/${C.id}/approve`)).status === 200);
+
+console.log('\nAtomic approve — two clicks at once');
+const D = await newPo(c2, good(4));
+await call(c2, 'POST', `/api/pos/${D.id}/submit`);
+const both = await Promise.all([call(ap, 'POST', `/api/pos/${D.id}/approve`), call(ld, 'POST', `/api/pos/${D.id}/approve`)]);
+const codes = both.map((x) => x.status).sort().join(',');
+expect('exactly one succeeds (200,409)', codes === '200,409', codes);
+expect('only one APPROVE in history', (await call(ap, 'GET', `/api/pos/${D.id}`)).body.history.filter((h) => h.action === 'APPROVE').length === 1);
+
+console.log('\nCheck 5 — duplicate PO numbers (any status, any creator)');
+const E = await newPo(c2);
+r = await call(c2, 'PUT', `/api/pos/${E.id}`, { ...good(1), poNumber: ` test-${RUN.toLowerCase()}-1 ` });
+expect("creator2 reusing creator1's PO number → 409", r.status === 409, JSON.stringify(r.body));
+expect('message says it exists, without revealing owner', /already exists/.test(r.body?.message) && !/creator1/.test(JSON.stringify(r.body)));
+
+console.log('\nFiles');
+r = await call(c1, 'GET', `/api/pos/${A.id}/file`);
+expect('creator gets a signed link', r.status === 200 && r.body.url?.startsWith('http'));
+const pdf = await fetch(r.body.url);
+expect('link serves the original PDF', pdf.ok && (await pdf.arrayBuffer()).byteLength === SAMPLE.length);
+const u = await call(c2, 'POST', '/api/pos/upload-url', { fileName: 'x.pdf' });
+expect("cannot claim another user's upload path", (await call(c1, 'POST', '/api/pos', { filePath: u.body.path, fileName: 'x.pdf' })).status === 403);
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
