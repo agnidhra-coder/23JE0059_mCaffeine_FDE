@@ -1,5 +1,6 @@
 import { Controller, Get, Logger, Res } from '@nestjs/common';
 import type { Response } from 'express';
+import { Public } from '../auth/decorators';
 import { DbService } from '../db/db.service';
 
 /**
@@ -13,6 +14,7 @@ export class HealthController {
 
   constructor(private readonly db: DbService) {}
 
+  @Public()
   @Get()
   async check(@Res() res: Response) {
     const started = Date.now();

@@ -1,6 +1,7 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from './config/env';
+import { AuthModule } from './auth/auth.module';
 import { DbModule } from './db/db.module';
 import { HealthController } from './health/health.controller';
 import { RequestLoggerMiddleware } from './common/request-logger.middleware';
@@ -9,6 +10,7 @@ import { RequestLoggerMiddleware } from './common/request-logger.middleware';
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     DbModule,
+    AuthModule,
   ],
   controllers: [HealthController],
 })
