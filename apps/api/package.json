@@ -19,7 +19,8 @@
     "db:migrate": "npm run build && node --env-file-if-exists=.env dist/scripts/migrate.js",
     "db:seed": "npm run build && node --env-file-if-exists=.env dist/scripts/seed-users.js",
     "test:rules": "node --env-file-if-exists=.env scripts/rules-e2e.mjs",
-    "db:reset-pos": "npm run build && node --env-file-if-exists=.env dist/scripts/reset-pos.js"
+    "db:reset-pos": "npm run build && node --env-file-if-exists=.env dist/scripts/reset-pos.js",
+    "seed:demo": "node --env-file-if-exists=.env scripts/seed-demo.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
