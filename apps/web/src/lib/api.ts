@@ -111,7 +111,9 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const raw = data?.message;
-    const message = Array.isArray(raw) ? raw.join(", ") : raw || friendly(res.status);
+    let message = Array.isArray(raw) ? raw.join(", ") : raw || friendly(res.status);
+    // Server errors carry a reference that matches the API log line, so support can find it.
+    if (res.status >= 500 && data?.requestId) message += ` (Reference: ${data.requestId.slice(0, 8)})`;
     throw new ApiError(res.status, message, data?.issues ?? [], data?.requestId);
   }
   return data as T;
