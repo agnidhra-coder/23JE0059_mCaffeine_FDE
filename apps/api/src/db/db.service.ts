@@ -1,6 +1,12 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Pool, PoolClient, QueryResultRow } from 'pg';
+import { Pool, PoolClient, QueryResultRow, types } from 'pg';
+
+// DATE → keep the 'YYYY-MM-DD' string (default would build a local-time JS Date
+// and can shift the day across time zones).
+types.setTypeParser(1082, (v) => v);
+// BIGINT (paise, ids) → number. Safe: paise values stay far below 2^53.
+types.setTypeParser(20, (v) => Number(v));
 
 /**
  * Thin wrapper around a pg connection pool. We use plain SQL (no ORM) so every

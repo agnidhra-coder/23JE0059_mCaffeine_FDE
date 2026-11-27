@@ -22,7 +22,7 @@ export class HealthController {
       await Promise.race([
         this.db.query('SELECT 1'),
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('DB check timed out after 3s')), 3_000),
+          setTimeout(() => reject(new Error('DB check timed out after 5s')), 5_000),
         ),
       ]);
       res.status(200).json({
