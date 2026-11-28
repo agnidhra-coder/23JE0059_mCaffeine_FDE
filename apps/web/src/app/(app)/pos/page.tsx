@@ -30,7 +30,6 @@ function PoList() {
 
   const [items, setItems] = useState<PoSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -80,11 +79,10 @@ function PoList() {
         </div>
         <div className="flex items-center gap-2">
           <RefreshButton onRefresh={load} />
-          {isCreator && <UploadButton onError={setUploadError} />}
+          {isCreator && <UploadButton />}
         </div>
       </div>
 
-      {uploadError && <Alert tone="danger" icon={<AlertCircle />}>{uploadError}</Alert>}
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line">
         <nav className="flex gap-1">
