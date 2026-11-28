@@ -4,11 +4,6 @@ import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { cx } from "./ui";
 
-/**
- * Shared modal shell on the native <dialog> element: showModal() gives focus
- * trapping, Esc to close and an inert background without a library.
- * `dismissable={false}` blocks Esc / backdrop / ✕ while work is in progress.
- */
 export function Modal({
   open,
   title,

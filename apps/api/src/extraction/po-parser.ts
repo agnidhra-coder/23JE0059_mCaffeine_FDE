@@ -1,16 +1,3 @@
-/**
- * Positioned lines → PO fields. Pure (no PDF library), so it is unit-tested on
- * line fixtures and will also accept OCR output later.
- *
- * Header (L1): find a label item, take the value after it on the same item,
- * the next item on the line, or the item directly below (boxed templates).
- * Line items (L2): find the table header row, use each header cell's x-span as
- * a column, assign every cell below to the column it overlaps most. A line
- * with only description text is a wrapped description → appended to the row above.
- *
- * Values are returned as raw strings; the PO service parses/validates them,
- * so anything that isn't a clean number becomes empty instead of garbage.
- */
 import { parseDateToIso, parseMoneyToPaise } from '../po/parsing';
 import type { ExtractedPo } from './extraction.types';
 import type { TextItem, TextLine } from './pdf-text';
@@ -50,9 +37,6 @@ function valuesAfterLabel(lines: TextLine[], label: RegExp): string[] {
       if (!m) return;
       const rest = stripSeparators(s.slice(m[0].length));
       if (rest) return found.push(rest);
-      // The next item on the line counts only if it's clearly this label's value
-      // ("Vendor" | ": ABC Industries"). In boxed templates the next item is the
-      // neighbouring box's label ("Order Date"), so we look below instead.
       const nextItem = line.items[ii + 1];
       const gap = nextItem ? nextItem.x - (item.x + item.w) : Infinity;
       const next = nextItem && (/^\s*:/.test(nextItem.str) || gap < 25) ? stripSeparators(nextItem.str) : '';

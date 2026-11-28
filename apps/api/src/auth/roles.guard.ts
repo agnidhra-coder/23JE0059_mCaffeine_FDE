@@ -3,12 +3,6 @@ import { Reflector } from '@nestjs/core';
 import type { AuthUser, Role } from './auth.types';
 import { ROLES } from './decorators';
 
-/**
- * RULE 2 — role check. Runs after AuthGuard; if the route has @Roles(...)
- * the user must hold at least one of them, otherwise 403.
- * (Ownership and "not your own PO" are per-record checks and live in the
- * PO service, because they need the PO row.)
- */
 @Injectable()
 export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}

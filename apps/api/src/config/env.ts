@@ -1,8 +1,3 @@
-/**
- * Validates required environment variables once at boot.
- * If something is missing the app refuses to start, and the log says exactly
- * which variable — far easier to diagnose than a failure on the first request.
- */
 const REQUIRED = [
   'DATABASE_URL',
   'JWT_SECRET',

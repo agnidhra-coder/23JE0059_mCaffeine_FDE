@@ -1,7 +1,3 @@
-// Thin fetch wrapper for the NestJS API (proxied at /api by next.config.ts).
-// The session cookie is first-party and httpOnly, so the browser sends it
-// automatically and JS never touches it.
-
 export type Role = "CREATOR" | "APPROVER";
 export type PoStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
 
@@ -35,6 +31,7 @@ export interface PoSummary {
   status: PoStatus;
   createdBy: string;
   isMine: boolean;
+  canDelete: boolean;
   lineCount: number;
   submittedAt: string | null;
   updatedAt: string;
@@ -80,7 +77,7 @@ export interface PoDetail {
     lineItemsChecked: boolean;
   };
   history: HistoryEntry[];
-  permissions: { canEdit: boolean; canSubmit: boolean; canDecide: boolean };
+  permissions: { canEdit: boolean; canSubmit: boolean; canDecide: boolean; canDelete: boolean };
 }
 
 export class ApiError extends Error {

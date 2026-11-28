@@ -3,11 +3,6 @@ import type { Response } from 'express';
 import { Public } from '../auth/decorators';
 import { DbService } from '../db/db.service';
 
-/**
- * GET /health — 200 only when the process is up AND the database answers.
- * Used by uptime pingers (which also keeps Render's free instance awake and
- * Supabase from pausing) and as the first stop when diagnosing an outage.
- */
 @Controller('health')
 export class HealthController {
   private readonly logger = new Logger(HealthController.name);

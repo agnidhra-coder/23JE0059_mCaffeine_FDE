@@ -80,11 +80,6 @@ const clean = (s: string | null | undefined) => {
   return t ? t : null;
 };
 
-/**
- * All PO business rules. Role checks (@Roles) happen in the controller; the
- * per-record rules that need the PO row — ownership, "not your own PO",
- * status transitions — live here, next to the SQL that enforces them.
- */
 @Injectable()
 export class PoService {
   private readonly logger = new Logger(PoService.name);
@@ -97,11 +92,6 @@ export class PoService {
 
   // ───────────────────────── visibility ─────────────────────────
 
-  /**
-   * RULE 4 / 7 — who may see a PO: its creator, or an Approver once it has left
-   * DRAFT. Anyone else gets 404 (not 403), so probing ids reveals nothing about
-   * whether a PO exists.
-   */
   private async loadVisible(client: Queryable, user: AuthUser, id: string, forUpdate = false) {
     const { rows } = await client.query<PoRow>(
       `SELECT * FROM purchase_orders
@@ -184,13 +174,6 @@ export class PoService {
 
   // ───────────────────────── OCR ─────────────────────────
 
-  /**
-   * Fills a DRAFT/REJECTED PO from OCR words recognised in the browser.
-   * Same owner/status rules as editing; only allowed when the server itself
-   * found the PDF's text layer unusable (extraction_method = 'manual').
-   * The words go through the same parser, and the checks re-run on submit as
-   * always — OCR output is treated like typed input, never trusted.
-   */
   async applyOcr(user: AuthUser, id: string, pages: OcrPage[]) {
     const extracted = this.extraction.fromOcr(pages);
     if (extracted.method !== 'ocr') {
@@ -220,6 +203,24 @@ export class PoService {
       throw err;
     }
     return this.getDetail(user, id);
+  }
+
+  // ───────────────────────── delete ─────────────────────────
+
+  async deleteDraft(user: AuthUser, id: string) {
+    const filePath = await this.db.tx(async (c) => {
+      const po = await this.loadVisible(c, user, id, true); // 404 if not theirs (or not visible)
+      if (po.created_by !== user.id) {
+        throw new ForbiddenException('Only the person who created this PO can delete it.');
+      }
+      if (po.status !== 'DRAFT' || po.submitted_at) {
+        throw new ConflictException(`This PO is ${po.status}. Only drafts that were never submitted can be deleted; the rest stay for the audit trail.`);
+      }
+      await c.query('DELETE FROM purchase_orders WHERE id = $1', [id]);
+      return po.file_path;
+    });
+    if (filePath) await this.storage.remove(filePath);
+    this.logger.log(`Draft ${id} deleted by ${user.username}`);
   }
 
   // ───────────────────────── edit ─────────────────────────
@@ -304,12 +305,6 @@ export class PoService {
     return this.getDetail(user, id);
   }
 
-  /**
-   * SUBMITTED → APPROVED / REJECTED. RULES 2, 3, 5, 6.
-   * One conditional UPDATE carries all three conditions (right status, not the
-   * creator), so two simultaneous approve clicks can't both succeed: the second
-   * finds status already APPROVED and updates nothing.
-   */
   async decide(user: AuthUser, id: string, decision: 'APPROVE' | 'REJECT', reason?: string) {
     const remark = reason?.trim() ?? null;
     if (decision === 'REJECT' && !remark) {
@@ -373,6 +368,7 @@ export class PoService {
         status: r.status,
         createdBy: r.creator_username,
         isMine: r.created_by === user.id,
+        canDelete: r.created_by === user.id && isCreator(user) && r.status === 'DRAFT' && !r.submitted_at,
         lineCount: r.line_count,
         submittedAt: r.submitted_at,
         updatedAt: r.updated_at,
@@ -449,6 +445,7 @@ export class PoService {
         canEdit: canChange,
         canSubmit: canChange,
         canDecide: isApprover(user) && !mine && po.status === 'SUBMITTED',
+        canDelete: mine && isCreator(user) && po.status === 'DRAFT' && !po.submitted_at,
       },
     };
   }

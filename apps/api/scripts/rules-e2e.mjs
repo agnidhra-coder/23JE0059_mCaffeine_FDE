@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-/**
- * End-to-end check of every server-side rule in the brief (section 3 + check 5),
- * using direct HTTP calls — exactly what a curl/Postman user could do.
- *
- *   BASE_URL=http://localhost:4000 SEED_USER_PASSWORD=... node scripts/rules-e2e.mjs
- *   (or: npm run test:rules, which loads .env)
- *
- * Creates POs numbered TEST-<run>-n. Remove them later with `npm run db:reset-pos`.
- */
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -228,6 +219,18 @@ expect('owner OCR → 200, method ocr, fields parsed, "6OO" fixed to 600, checks
 expect('second OCR on an already-OCR\'d PO is still allowed (re-run)', (await call(c1, 'POST', `/api/pos/${O.id}/ocr`, { pages: ocrPages(`TEST-${RUN}-O`) })).status === 200);
 await call(c1, 'POST', `/api/pos/${O.id}/submit`);
 expect('OCR on a SUBMITTED PO → 409', (await call(c1, 'POST', `/api/pos/${O.id}/ocr`, { pages: ocrPages(`TEST-${RUN}-O`) })).status === 409);
+
+console.log('\nDeleting drafts — only your own, only never-submitted');
+const X = await newPo(c1);
+expect('list marks own draft canDelete', (await call(c1, 'GET', '/api/pos')).body.items.find((p) => p.id === X.id)?.canDelete === true);
+expect("creator2 delete creator1's draft → 404", (await call(c2, 'DELETE', `/api/pos/${X.id}`)).status === 404);
+expect('approver delete → 403', (await call(ap, 'DELETE', `/api/pos/${X.id}`)).status === 403);
+expect('delete a SUBMITTED PO → 409', (await call(c1, 'DELETE', `/api/pos/${O.id}`)).status === 409);
+expect('delete an APPROVED PO → 409', (await call(c1, 'DELETE', `/api/pos/${A.id}`)).status === 409);
+expect('list marks submitted PO not deletable', (await call(c1, 'GET', '/api/pos')).body.items.find((p) => p.id === A.id)?.canDelete === false);
+expect('own draft → 204', (await call(c1, 'DELETE', `/api/pos/${X.id}`)).status === 204);
+expect('deleted draft is gone → 404', (await call(c1, 'GET', `/api/pos/${X.id}`)).status === 404);
+expect('second delete → 404', (await call(c1, 'DELETE', `/api/pos/${X.id}`)).status === 404);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

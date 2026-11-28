@@ -1,9 +1,10 @@
 "use client";
 
-import { AlertCircle, ArrowDown, ArrowUp, FileText, Inbox, RefreshCw } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, FileText, Inbox, RefreshCw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useSession } from "@/components/session";
 import { Alert, Button, cx, StatusBadge } from "@/components/ui";
 import { UploadButton } from "@/components/upload-button";
@@ -30,6 +31,8 @@ function PoList() {
 
   const [items, setItems] = useState<PoSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<PoSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(() => {
     setError(null);
@@ -120,15 +123,16 @@ function PoList() {
               {scope === "review" && <SortHeader k="createdBy" sort={sort} onSort={toggleSort}>Created by</SortHeader>}
               <SortHeader k="status" sort={sort} onSort={toggleSort}>Status</SortHeader>
               <SortHeader k={timeKey} sort={sort} onSort={toggleSort}>{scope === "review" ? "Submitted" : "Last updated"}</SortHeader>
+              {scope === "mine" && <th className="w-12 px-2 py-2.5"><span className="sr-only">Actions</span></th>}
             </tr>
           </thead>
           <tbody>
             {items === null && !error && (
-              <tr><td colSpan={8} className="px-4 py-10 text-center text-muted">Loading…</td></tr>
+              <tr><td colSpan={9} className="px-4 py-10 text-center text-muted">Loading…</td></tr>
             )}
             {items?.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-14 text-center text-muted">
+                <td colSpan={9} className="px-4 py-14 text-center text-muted">
                   <Inbox className="mx-auto mb-2 size-6" />
                   {scope === "mine" ? "No POs yet. Upload a PO PDF to get started." : "Nothing here right now."}
                 </td>
@@ -154,11 +158,53 @@ function PoList() {
                 )}
                 <td className="px-4 py-3"><StatusBadge status={p.status} /></td>
                 <td className="tabular px-4 py-3 text-muted">{formatDateTime(scope === "review" ? p.submittedAt : p.updatedAt)}</td>
+                {scope === "mine" && (
+                  <td className="px-2 py-1.5 text-right">
+                    {p.canDelete && (
+                      <button
+                        type="button"
+                        aria-label={`Delete draft ${p.poNumber ?? "(no PO number)"}`}
+                        title="Delete draft"
+                        onClick={() => setToDelete(p)}
+                        className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-danger-soft hover:text-danger"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      <ConfirmDialog
+        open={!!toDelete}
+        title="Delete this draft?"
+        icon={<Trash2 />}
+        tone="danger"
+        confirmLabel={deleting ? "Deleting" : "Delete draft"}
+        loading={deleting}
+        onCancel={() => !deleting && setToDelete(null)}
+        onConfirm={async () => {
+          if (!toDelete || deleting) return;
+          setDeleting(true);
+          try {
+            await api(`/api/pos/${toDelete.id}`, { method: "DELETE" });
+            setItems((list) => list?.filter((p) => p.id !== toDelete.id) ?? null);
+            setToDelete(null);
+          } catch (e) {
+            setError(e instanceof ApiError ? e.message : "Couldn't delete the draft.");
+            setToDelete(null);
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      >
+        <strong className="text-fg">{toDelete?.poNumber ?? "This draft"}</strong> and its uploaded PDF will be deleted permanently.
+        This can&apos;t be undone. Only drafts that were never submitted can be deleted.
+      </ConfirmDialog>
     </div>
   );
 }

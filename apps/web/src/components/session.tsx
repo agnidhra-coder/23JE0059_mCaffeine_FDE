@@ -19,11 +19,6 @@ export function useSession(): Session {
   return s;
 }
 
-/**
- * Loads the logged-in user once (GET /api/auth/me). A 401 sends the browser to
- * /login. This is only for display — every API call is still authorised by
- * the server on its own.
- */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);

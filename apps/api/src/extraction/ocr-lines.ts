@@ -1,12 +1,3 @@
-/**
- * OCR words → the same positioned lines the text-layer reader produces, so
- * the existing parser and checks run unchanged on scanned POs.
- *
- * Input: words with boxes in PDF points, origin top-left (the browser converts
- * from image pixels). OCR gives single words; table cells and labels are
- * phrases, so words separated by a normal word space are merged into one
- * item, while the wide gaps between columns keep cells apart.
- */
 import type { TextItem, TextLine } from './pdf-text';
 
 export interface OcrWord {

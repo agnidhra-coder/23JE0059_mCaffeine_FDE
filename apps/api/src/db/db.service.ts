@@ -8,11 +8,6 @@ types.setTypeParser(1082, (v) => v);
 // BIGINT (paise, ids) → number. Safe: paise values stay far below 2^53.
 types.setTypeParser(20, (v) => Number(v));
 
-/**
- * Thin wrapper around a pg connection pool. We use plain SQL (no ORM) so every
- * rule — especially the conditional UPDATEs that make approve atomic — is
- * visible in the code.
- */
 @Injectable()
 export class DbService implements OnModuleDestroy {
   private readonly logger = new Logger(DbService.name);

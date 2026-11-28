@@ -2,10 +2,6 @@ import { Injectable, Logger, NestMiddleware } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 
-/**
- * Gives every request an id (echoed in X-Request-Id and in error bodies) and
- * logs one line per request: method, path, status, duration, user.
- */
 @Injectable()
 export class RequestLoggerMiddleware implements NestMiddleware {
   private readonly logger = new Logger('HTTP');

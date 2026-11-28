@@ -15,10 +15,6 @@ CREATE TYPE po_status AS ENUM ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED');
 
 CREATE TABLE purchase_orders (
   id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  -- Normalised (trimmed, upper-cased) by the API. NULL allowed only while a
-  -- DRAFT is being typed in by hand (unreadable PDF); submit requires it.
-  -- UNIQUE here is the real duplicate guard: two concurrent uploads of the
-  -- same PO cannot both succeed, whatever the application code does.
   po_number            text UNIQUE,
   po_date              date,
   vendor_name          text,
@@ -72,10 +68,6 @@ CREATE TRIGGER po_actions_no_update_delete
   BEFORE UPDATE OR DELETE ON po_actions
   FOR EACH ROW EXECUTE FUNCTION po_actions_append_only();
 
--- Supabase exposes the public schema through its auto-generated REST API.
--- RLS with no policies = that API can read/write nothing. Our backend connects
--- as the database owner, which bypasses RLS, so all access goes through our
--- NestJS authorization code.
 ALTER TABLE users            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE purchase_orders  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE po_line_items    ENABLE ROW LEVEL SECURITY;

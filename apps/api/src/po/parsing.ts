@@ -1,16 +1,5 @@
-/**
- * Pure parsers shared by PDF extraction and the API's form input.
- * Money becomes integer paise and quantities integer milli-units, using string
- * arithmetic only — no floats anywhere ("₹1,20,000" must never become 119999.99).
- */
-
 const CURRENCY = /(₹|\brs\.?|\binr\b)/gi;
 
-/**
- * "₹1,24,500.00" | "Rs. 124500" | "INR 1,24,500" | "124,500" | "124500/-" → 12450000 paise.
- * Returns null if the text isn't a plain amount (so garbage never becomes a number).
- * Negative amounts parse (as negatives) so the checks can say "must be positive".
- */
 export function parseMoneyToPaise(input: unknown): number | null {
   if (typeof input === 'number') input = String(input);
   if (typeof input !== 'string') return null;
@@ -46,11 +35,6 @@ const MONTHS: Record<string, number> = {
   jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12,
 };
 
-/**
- * Day-first dates → ISO "YYYY-MM-DD", or null if not a real calendar date.
- * Accepts 15-11-2026, 15/11/2026, 15.11.2026, 15 Nov 2026, 15-Nov-2026, and ISO 2026-11-15
- * (what an <input type="date"> sends).
- */
 export function parseDateToIso(input: unknown): string | null {
   if (typeof input !== 'string') return null;
   const s = input.trim();

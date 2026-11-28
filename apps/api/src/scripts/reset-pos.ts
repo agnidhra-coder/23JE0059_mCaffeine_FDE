@@ -1,14 +1,3 @@
-/**
- * Dev/demo helper: deletes ALL purchase orders, line items and history, and
- * every uploaded PDF in the storage bucket (e.g. leftovers from rules-e2e).
- * Users are kept. Asks for an explicit flag.
- *
- * Note for audit discussions: TRUNCATE by the database owner bypasses the
- * append-only row trigger. The app's own DB user can't be stopped by triggers
- * it owns; a production setup would give the app a role without TRUNCATE.
- *
- * Usage: npm run db:reset-pos -- --yes
- */
 import { createClient } from '@supabase/supabase-js';
 import { Client } from 'pg';
 

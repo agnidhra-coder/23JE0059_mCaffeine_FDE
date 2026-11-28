@@ -8,12 +8,6 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 
-/**
- * Last line of defence: users never see a stack trace.
- * - Known HTTP errors (401/403/404/409/422...) pass through with their message.
- * - Anything else becomes a generic 500 carrying the request id, and the full
- *   error + stack is logged so it can be found in the host's log viewer.
- */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger('Errors');

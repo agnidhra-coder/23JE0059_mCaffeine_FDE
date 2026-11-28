@@ -110,19 +110,20 @@ Using cloud OCR or an LLM instead would mean sending supplier documents to a thi
 |---|---|---|
 | No or invalid session | **401** | Global `AuthGuard` [auth.guard.ts:24](apps/api/src/auth/auth.guard.ts#L24), registered as `APP_GUARD` [auth.module.ts:26](apps/api/src/auth/auth.module.ts#L26). Every route is protected by default; only login, logout and `/health` are `@Public()`. |
 | Wrong role (e.g. a Creator calls approve) | **403** | `RolesGuard` [roles.guard.ts:24](apps/api/src/auth/roles.guard.ts#L24), driven by `@Roles(...)` on each route in [po.controller.ts](apps/api/src/po/po.controller.ts) |
-| Opening, editing, submitting or OCR-ing **another creator's PO** | **404** | `loadVisible` [po.service.ts:105](apps/api/src/po/po.service.ts#L105). The visibility rule is in the SQL `WHERE`: the creator, or an Approver once the PO has left DRAFT. |
+| Opening, editing, submitting, OCR-ing or deleting **another creator's PO** | **404** | `loadVisible` [po.service.ts:105](apps/api/src/po/po.service.ts#L105). The visibility rule is in the SQL `WHERE`: the creator, or an Approver once the PO has left DRAFT. |
 | Approving or rejecting **your own** PO (even `lead1`) | **403** | `created_by <> me` inside the update [po.service.ts:325](apps/api/src/po/po.service.ts#L325); the error is chosen at [:332](apps/api/src/po/po.service.ts#L332) |
 | Approver editing a PO or running OCR | **403** | `@Roles('CREATOR')` on `PUT` and `/ocr`, plus the owner check [po.service.ts:119](apps/api/src/po/po.service.ts#L119) |
 | Editing a SUBMITTED/APPROVED PO, second approve, approving a non-SUBMITTED PO, OCR on a PO whose text layer was readable | **409** | [po.service.ts:122](apps/api/src/po/po.service.ts#L122), [:334](apps/api/src/po/po.service.ts#L334), [:206](apps/api/src/po/po.service.ts#L206) |
+| Deleting a PO that was submitted, approved or rejected | **409** | Only a never-submitted DRAFT can be discarded, by its creator. API check in `deleteDraft` ([po.service.ts](apps/api/src/po/po.service.ts)), and a DB trigger refuses it too ([002_discard_drafts.sql](apps/api/db/migrations/002_discard_drafts.sql)). |
 | Reject without a reason | **400** | DTO validation, then a trim check [po.service.ts:316](apps/api/src/po/po.service.ts#L316) |
 | Submit while checks fail | **422** with field paths | [po.service.ts:287](apps/api/src/po/po.service.ts#L287) |
 | Duplicate PO number (upload, edit or OCR) | **409**, without saying whose PO it is | `UNIQUE` in [001_init.sql](apps/api/db/migrations/001_init.sql#L22), mapped at [po.service.ts:537](apps/api/src/po/po.service.ts#L537) |
 
 **Why 404 for other creators' POs:** a 403 would confirm that the ID exists. With 404, guessing IDs tells an attacker nothing. Approving your own PO is a **403** because there you can legitimately see the PO; it is the action that is forbidden.
 
-**History is append-only in the database itself.** A trigger rejects `UPDATE`/`DELETE` on `po_actions` ([001_init.sql:67](apps/api/db/migrations/001_init.sql#L67)), and the API has no edit or delete routes. **Row-level security is on with no policies**, so Supabase's auto-generated REST API cannot touch the tables; only this backend can.
+**History is append-only in the database itself.** A trigger rejects `UPDATE`/`DELETE` on `po_actions` ([001_init.sql:67](apps/api/db/migrations/001_init.sql#L67)), and the API has no routes to edit history. The one exception is a creator discarding their own **never-submitted draft**, such as a wrong upload. Its history holds only the upload entry, and it is removed together with the draft ([002_discard_drafts.sql](apps/api/db/migrations/002_discard_drafts.sql)). Once a PO has been submitted, neither it nor its history can be deleted. **Row-level security is on with no policies**, so Supabase's auto-generated REST API cannot touch the tables; only this backend can.
 
-**All rules are tested over plain HTTP** (like curl): `npm run test:rules` makes 65 checks covering every rule above, including two approvals at the same moment and the OCR endpoint.
+**All rules are tested over plain HTTP** (like curl): `npm run test:rules` makes 74 checks covering every rule above, including two approvals at the same moment and the OCR endpoint.
 
 ## Running locally
 
@@ -144,7 +145,7 @@ cd apps/web && npm install && npm run dev
 | Command | What it does |
 |---|---|
 | `npx jest` | 72 unit tests: money, date and quantity parsing, the checks, the PDF parser, readability, turning OCR words into lines and fixing OCR digit slips |
-| `npm run test:rules` | 65 end-to-end checks over HTTP (`BASE_URL` sets the target) |
+| `npm run test:rules` | 74 end-to-end checks over HTTP (`BASE_URL` sets the target) |
 | `npm run build && node scripts/extract-samples.mjs` | Runs the PDF reader on every sample |
 | `npm run db:reset-pos -- --yes && npm run seed:demo` | Reloads the demo data |
 

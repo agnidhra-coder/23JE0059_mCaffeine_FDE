@@ -1,10 +1,3 @@
-/**
- * PDF text layer → positioned lines.
- * pdf.js gives text "items" (runs of text) with x/y coordinates. We group items
- * with (almost) the same y into a line and sort them left→right; keeping each
- * item's x lets the parser map table cells to columns.
- */
-
 export interface TextItem {
   str: string;
   x: number; // left edge (PDF points)

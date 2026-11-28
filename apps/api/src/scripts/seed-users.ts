@@ -1,8 +1,3 @@
-/**
- * Creates (or resets the password of) the four test users from the brief.
- * The password comes from SEED_USER_PASSWORD so no credential lives in code.
- * Usage: SEED_USER_PASSWORD=... npm run db:seed
- */
 import bcrypt from 'bcryptjs';
 import { Client } from 'pg';
 

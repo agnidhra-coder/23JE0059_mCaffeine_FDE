@@ -9,11 +9,6 @@ import { Alert, Button, cx } from "./ui";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
-/**
- * "Upload PO PDF" → dialog with a drop area. Dropping a PDF, or clicking the
- * area to pick one, uploads it and opens the new DRAFT. Type and size are
- * checked here for a quick message and again on the server.
- */
 export function UploadButton() {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);

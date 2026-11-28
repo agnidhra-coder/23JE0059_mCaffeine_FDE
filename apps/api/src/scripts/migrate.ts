@@ -1,8 +1,3 @@
-/**
- * Minimal migration runner: applies db/migrations/*.sql in filename order,
- * each in its own transaction, and records applied files in schema_migrations.
- * Usage: npm run db:migrate   (reads DATABASE_URL from env / .env)
- */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from 'pg';

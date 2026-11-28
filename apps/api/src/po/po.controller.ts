@@ -1,13 +1,9 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types';
 import { CurrentUser, Roles } from '../auth/decorators';
 import { ApplyOcrDto, CreatePoDto,CreateUploadDto, ListQueryDto, RejectDto, UpdatePoDto } from './po.dto';
 import { PoService } from './po.service';
 
-/**
- * Every route here already passed AuthGuard (401). @Roles adds the role check
- * (403). Ownership / own-PO / status rules are enforced inside PoService.
- */
 @Controller('pos')
 export class PoController {
   constructor(private readonly pos: PoService) {}
@@ -47,6 +43,14 @@ export class PoController {
   @Roles('CREATOR')
   update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePoDto) {
     return this.pos.update(user, id, dto);
+  }
+
+  /** Discard an own DRAFT that was never submitted. */
+  @Delete(':id')
+  @Roles('CREATOR')
+  @HttpCode(204)
+  remove(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.pos.deleteDraft(user, id);
   }
 
   /** OCR words recognised in the browser for an unreadable PDF → parsed into the PO. */

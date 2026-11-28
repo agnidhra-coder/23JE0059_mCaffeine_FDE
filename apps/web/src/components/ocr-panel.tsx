@@ -6,11 +6,6 @@ import { api, ApiError, type PoDetail } from "@/lib/api";
 import { ConfirmDialog } from "./confirm-dialog";
 import { Alert, Button } from "./ui";
 
-/**
- * Offered only when the server couldn't read the PDF's text layer. Runs OCR
- * in the browser, sends the recognised words to POST /api/pos/:id/ocr, and the
- * server fills the form using the same parser and checks as a digital PDF.
- */
 export function OcrPanel({ po, onChange }: { po: PoDetail; onChange: (po: PoDetail) => void }) {
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

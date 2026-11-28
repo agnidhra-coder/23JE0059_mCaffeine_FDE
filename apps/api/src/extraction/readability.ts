@@ -1,11 +1,3 @@
-/**
- * Is this text layer usable? Two questions, because sample 4 shows that
- * "how much text" is not enough — its layer is long but garbage:
- *  1. Is there any meaningful amount of text at all?  (none → a scan / image)
- *  2. Does it look like real text?  Share of "normal" characters (letters,
- *     digits, common punctuation, ₹) and whether any PO words appear.
- */
-
 export type Readability =
   | { ok: true; normalRatio: number }
   | { ok: false; reason: 'no_text' | 'garbled'; normalRatio: number };

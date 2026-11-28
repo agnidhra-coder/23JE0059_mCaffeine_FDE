@@ -6,13 +6,6 @@ import { AuthService } from './auth.service';
 import { SESSION_COOKIE } from './auth.types';
 import { IS_PUBLIC } from './decorators';
 
-/**
- * RULE 1 — no valid login → 401.
- * Registered globally (APP_GUARD), so every route is protected by default and a
- * new endpoint can't be accidentally left open; only @Public() routes skip it.
- * The token only identifies the user: roles are re-read from the DB on every
- * request, so a role change or deleted user takes effect immediately.
- */
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(

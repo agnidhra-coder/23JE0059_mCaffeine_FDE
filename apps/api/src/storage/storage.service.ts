@@ -2,13 +2,6 @@ import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-/**
- * Original PDFs live in a PRIVATE Supabase Storage bucket — never on the
- * server's disk (Render wipes it on restart). The browser uploads straight to
- * the bucket with a one-time signed upload URL, and can only read a file
- * through a short-lived signed link the API hands out after its own
- * permission check.
- */
 @Injectable()
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);

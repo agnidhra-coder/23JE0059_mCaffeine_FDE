@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-/**
- * Loads the demo data through the real HTTP API (upload → read PDF → checks →
- * submit/approve/reject), so every demo PO has a stored PDF and a genuine
- * action history. Run on an empty PO table (npm run db:reset-pos -- --yes).
- *
- *   BASE_URL=http://localhost:4000 npm run seed:demo
- *
- * Result:
- *   PO-2026-001  creator1   APPROVED   sample_1 (read from PDF, approved by approver1)
- *   PO-2026-003  creator2   DRAFT      sample_2 (read from PDF, total mismatch flagged → can't submit)
- *   (no number)  creator1   DRAFT      sample_4 (garbled text layer) — press "Run OCR" to read it as PO-2026-005
- *   PO-2026-007  creator2   REJECTED   self-made PDF, rejected by approver1 with a reason
- *   PO-2026-008  lead1      SUBMITTED  self-made PDF; lead1 can't approve it, approver1 can
- *   PO-2026-009  creator1   SUBMITTED  self-made PDF, waiting for approver
- * sample_3 is deliberately not loaded: uploading it shows the duplicate check (PO-2026-001).
- */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

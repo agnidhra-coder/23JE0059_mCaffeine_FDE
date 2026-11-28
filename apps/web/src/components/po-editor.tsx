@@ -41,12 +41,6 @@ function remapLineIssues(issues: Issue[], map: (index: number) => number | null)
   });
 }
 
-/**
- * Date mask: keeps digits only and shows them as DD-MM-YYYY while typing.
- * A dash is added as soon as the day or month is complete ("22" → "22-"),
- * but not while deleting, so backspace works normally. Pasting "15/11/2026"
- * or "15.11.2026" becomes "15-11-2026".
- */
 export function maskDate(next: string, prev: string): string {
   const d = next.replace(/\D/g, "").slice(0, 8);
   let out = d.slice(0, 2);
@@ -57,11 +51,6 @@ export function maskDate(next: string, prev: string): string {
   return out;
 }
 
-/**
- * The review form. Every value is re-validated by the server on save and
- * again on submit; failed fields come back with a field path
- * ("lineItems.2.lineTotal") and are highlighted here.
- */
 export function PoEditor({ po, onChange }: { po: PoDetail; onChange: (po: PoDetail) => void }) {
   const [form, setForm] = useState<FormState>(() => toForm(po));
   const [saved, setSaved] = useState<string>(() => JSON.stringify(toForm(po)));
@@ -126,10 +115,6 @@ export function PoEditor({ po, onChange }: { po: PoDetail; onChange: (po: PoDeta
     setIssues((list) => remapLineIssues(list, (j) => (j === at ? null : j > at ? j - 1 : j)));
   }
 
-  // ── Drag to reorder (pointer events). While dragging, the grabbed row follows
-  //    the cursor (translateY) and the rows it passes slide out of the way with a
-  //    transition, opening a gap where it will land. The array is reordered once,
-  //    on release, so nothing jumps mid-drag.
   const [drag, setDrag] = useState<{ from: number; to: number; dy: number; settling?: boolean } | null>(null);
   const SETTLE_MS = 150;
   const dragGeo = useRef<{ startY: number; tops: number[]; heights: number[] } | null>(null);
@@ -155,9 +140,6 @@ export function PoEditor({ po, onChange }: { po: PoDetail; onChange: (po: PoDeta
     const minDy = g.tops[0] - g.tops[from];
     const maxDy = g.tops[last] + g.heights[last] - (g.tops[from] + g.heights[from]);
     const dy = Math.max(minDy, Math.min(maxDy, e.clientY - g.startY));
-    // Target slot: the dragged row's leading edge has passed a neighbour's middle
-    // (bottom edge when moving down, top edge when moving up). Using the edge, not
-    // the centre, keeps the first/last slots reachable at the clamp limits.
     const top = g.tops[from] + dy;
     const bottom = top + g.heights[from];
     const mid = (j: number) => g.tops[j] + g.heights[j] / 2;

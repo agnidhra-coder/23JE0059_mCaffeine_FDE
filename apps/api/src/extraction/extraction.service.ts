@@ -5,13 +5,6 @@ import { readTextLines, type TextLine } from './pdf-text';
 import { parsePo } from './po-parser';
 import { assessReadability } from './readability';
 
-/**
- * Reads a PO PDF from its text layer (L1 header + total, L2 line items).
- * If the PDF has no usable text — a scan, or a garbled text layer like
- * sample 4 — it says so and returns an empty form for manual entry, rather
- * than filling the form with garbage. OCR results (words recognised in the
- * browser) go through exactly the same readability check and parser.
- */
 @Injectable()
 export class ExtractionService {
   private readonly logger = new Logger(ExtractionService.name);

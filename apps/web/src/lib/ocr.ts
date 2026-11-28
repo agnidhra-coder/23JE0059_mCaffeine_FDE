@@ -1,8 +1,3 @@
-// Browser-side OCR for PDFs whose text layer is unusable (scans, garbled layers).
-// The page is rendered with pdf.js and read with tesseract.js in a Web Worker,
-// so the document never goes to a third-party OCR service. Only the words and
-// their positions are sent to our API, which runs the normal parser + checks.
-
 import type { Page as TessPage, Worker as TessWorker } from "tesseract.js";
 
 export interface OcrWord { text: string; x: number; y: number; w: number; h: number; conf: number }
@@ -11,10 +6,6 @@ export interface OcrPage { width: number; height: number; words: OcrWord[] }
 const MAX_PAGES = 3;
 const SCALE = 3; // ≈216 dpi: sharp enough for small table text, still fast
 
-/**
- * Black-and-white the page: grey shading (table headers, boxes) becomes white
- * and only dark ink stays. Tesseract skips text on grey backgrounds otherwise.
- */
 function binarise(canvas: HTMLCanvasElement, threshold = 165) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -90,9 +81,6 @@ export async function ocrPdf(pdfUrl: string, onProgress: (message: string) => vo
       canvas.height = Math.ceil(viewport.height);
       await page.render({ canvas, viewport }).promise;
 
-      // Two passes, because each catches what the other misses:
-      //  1. the page as rendered, automatic layout → boxed totals and header fields
-      //  2. black-and-white, sparse-text mode      → shaded table headers and cell values
       label = `Reading page ${pageNo} of ${pages} (pass 1 of 2)…`;
       await worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO });
       const pass1 = wordsOf((await worker.recognize(canvas, {}, { blocks: true })).data);
