@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
+import { OcrPanel } from "@/components/ocr-panel";
 import { PoEditor, PoReadOnly } from "@/components/po-editor";
 import { useSession } from "@/components/session";
 import { Alert, Button, Card, cx, StatusBadge, Textarea } from "@/components/ui";
@@ -22,8 +23,8 @@ import { api, ApiError, type PoDetail } from "@/lib/api";
 import { ACTION_LABEL, formatDateTime } from "@/lib/format";
 
 const METHOD_LABEL: Record<string, string> = {
-  text_layer: "Read automatically from the PDF",
-  ocr: "Read with OCR",
+  text_layer: "Scanned automatically from the PDF",
+  ocr: "Scanned with OCR",
   manual: "Entered by hand",
 };
 
@@ -74,8 +75,10 @@ export default function PoPage({ params }: { params: Promise<{ id: string }> }) 
       <Banners po={po} />
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="min-w-0">
-          {editable ? <PoEditor key={po.id + po.status} po={po} onChange={setPo} /> : <PoReadOnly po={po} />}
+        <div className="min-w-0 space-y-5">
+          {editable && po.extractionMethod === "manual" && po.hasFile && <OcrPanel po={po} onChange={setPo} />}
+          {/* Remount the form when status or source changes (e.g. after OCR fills it). */}
+          {editable ? <PoEditor key={po.id + po.status + po.extractionMethod} po={po} onChange={setPo} /> : <PoReadOnly po={po} />}
         </div>
         <aside className="space-y-5">
           {po.permissions.canDecide && <DecisionCard po={po} onChange={setPo} />}
@@ -139,7 +142,7 @@ function ChecksCard({ po }: { po: PoDetail }) {
           {checks.ok && <li className="flex gap-2 text-ok"><CheckCircle2 className="mt-0.5 size-4 shrink-0" />No blocking problems.</li>}
         </ul>
       )}
-      <p className="mt-3 text-xs text-muted">Checked by the server on every save and again on submit. Duplicate PO numbers are refused by the database.</p>
+      <p className="mt-3 text-xs text-muted">Re-checked by the server on every save and on submit.</p>
     </Card>
   );
 }

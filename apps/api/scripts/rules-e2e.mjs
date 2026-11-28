@@ -205,5 +205,29 @@ r = await uploadPdf(c1, SAMPLE, 'sample_4_garbled.pdf');
 expect('sample 4 → manual, empty form, clear message', r.status === 201 && r.body.extractionMethod === 'manual' && r.body.poNumber === null && /garbled/.test(r.body.extractionNote));
 expect('non-PDF upload rejected', (await uploadPdf(c1, Buffer.from('hello, not a pdf'), 'x.pdf')).status === 400);
 
+console.log('\nOCR endpoint — same rules as editing, same parser and checks');
+const phrase = (text, x, y) => { let cx = x; return text.split(' ').map((t) => { const w = { text: t, x: cx, y, w: t.length * 5.5, h: 10, conf: 92 }; cx += w.w + 3; return w; }); };
+const ocrPages = (poNo) => [{
+  width: 595, height: 842, words: [
+    ...phrase('Purchase Order No.', 60, 120), ...phrase('Order Date', 270, 120),
+    ...phrase(poNo, 60, 136), ...phrase('22/11/2026', 270, 136),
+    ...phrase('SUPPLIER', 60, 190), ...phrase('Green Leaf Naturals', 60, 206),
+    ...phrase('Item Code', 95, 320), ...phrase('Item Description', 175, 320), ...phrase('Qty', 440, 320), ...phrase('Rate (Rs.)', 490, 320), ...phrase('Amount (Rs.)', 590, 320),
+    ...phrase('HY-305', 95, 345), ...phrase('Niacinamide Face Toner 150ml', 175, 345), ...phrase('6OO', 445, 345), ...phrase('88.00', 505, 345), ...phrase('52,800.00', 610, 345),
+    ...phrase('Grand Total', 480, 410), ...phrase('Rs. 52,800.00', 580, 410),
+  ],
+}];
+const O = await newPo(c1); // garbled sample → manual DRAFT
+expect("creator2 OCR on creator1's PO → 404", (await call(c2, 'POST', `/api/pos/${O.id}/ocr`, { pages: ocrPages(`TEST-${RUN}-O`) })).status === 404);
+expect('approver OCR → 403', (await call(ap, 'POST', `/api/pos/${O.id}/ocr`, { pages: ocrPages(`TEST-${RUN}-O`) })).status === 403);
+expect('OCR with unreadable words → 422', (await call(c1, 'POST', `/api/pos/${O.id}/ocr`, { pages: [{ width: 595, height: 842, words: phrase('×¸÷ ¿«°×¦¶ U«¿¦®¸÷¿°§¯ ×C±¿§¨°¤¤¦ ¶÷¯°·¨¨¸ «¬¬Y¶ ·A÷¤¶T¨©', 50, 50) }] })).status === 422);
+expect('OCR payload is validated (bad numbers → 400)', (await call(c1, 'POST', `/api/pos/${O.id}/ocr`, { pages: [{ width: 'x', height: 842, words: [] }] })).status === 400);
+r = await call(c1, 'POST', `/api/pos/${O.id}/ocr`, { pages: ocrPages(`TEST-${RUN}-O`) });
+expect('owner OCR → 200, method ocr, fields parsed, "6OO" fixed to 600, checks pass',
+  r.status === 200 && r.body.extractionMethod === 'ocr' && r.body.poNumber === `TEST-${RUN}-O` && r.body.lineItems[0]?.quantity === '600' && r.body.checks.ok, JSON.stringify(r.body).slice(0, 300));
+expect('second OCR on an already-OCR\'d PO is still allowed (re-run)', (await call(c1, 'POST', `/api/pos/${O.id}/ocr`, { pages: ocrPages(`TEST-${RUN}-O`) })).status === 200);
+await call(c1, 'POST', `/api/pos/${O.id}/submit`);
+expect('OCR on a SUBMITTED PO → 409', (await call(c1, 'POST', `/api/pos/${O.id}/ocr`, { pages: ocrPages(`TEST-${RUN}-O`) })).status === 409);
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

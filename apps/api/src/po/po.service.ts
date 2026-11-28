@@ -18,6 +18,7 @@ import type { AuthUser } from '../auth/auth.types';
 import { DbService } from '../db/db.service';
 import { ExtractionService } from '../extraction/extraction.service';
 import { EMPTY_MANUAL, type ExtractedPo } from '../extraction/extraction.types';
+import type { OcrPage } from '../extraction/ocr-lines';
 import { StorageService } from '../storage/storage.service';
 import { runChecks, type CheckIssue, type PoForCheck } from './checks';
 import type { UpdatePoDto } from './po.dto';
@@ -154,19 +155,7 @@ export class PoService {
       extracted = EMPTY_MANUAL('This PDF could not be read automatically. Please enter the details by hand.');
     }
 
-    const header = {
-      poNumber: normalisePoNumber(extracted.poNumber),
-      poDate: parseDateToIso(extracted.poDate),
-      vendorName: clean(extracted.vendorName),
-      documentTotalPaise: parseMoneyToPaise(extracted.documentTotal),
-    };
-    const lines: ParsedLine[] = extracted.lineItems.map((li) => ({
-      sku: clean(li.sku),
-      description: clean(li.description),
-      quantityMilli: parseQuantityToMilli(li.quantity),
-      unitPricePaise: parseMoneyToPaise(li.unitPrice),
-      lineTotalPaise: parseMoneyToPaise(li.lineTotal),
-    }));
+    const { header, lines } = parseExtracted(extracted);
 
     try {
       const id = await this.db.tx(async (c) => {
@@ -193,6 +182,46 @@ export class PoService {
     }
   }
 
+  // ───────────────────────── OCR ─────────────────────────
+
+  /**
+   * Fills a DRAFT/REJECTED PO from OCR words recognised in the browser.
+   * Same owner/status rules as editing; only allowed when the server itself
+   * found the PDF's text layer unusable (extraction_method = 'manual').
+   * The words go through the same parser, and the checks re-run on submit as
+   * always — OCR output is treated like typed input, never trusted.
+   */
+  async applyOcr(user: AuthUser, id: string, pages: OcrPage[]) {
+    const extracted = this.extraction.fromOcr(pages);
+    if (extracted.method !== 'ocr') {
+      throw new UnprocessableEntityException(extracted.note ?? "OCR couldn't read this PO.");
+    }
+    const { header, lines } = parseExtracted(extracted);
+
+    try {
+      await this.db.tx(async (c) => {
+        const po = await this.loadVisible(c, user, id, true);
+        this.assertCreatorCanChange(user, po);
+        if (po.extraction_method === 'text_layer') {
+          throw new ConflictException('This PO was already read from its text layer; OCR is only for unreadable PDFs.');
+        }
+        await c.query(
+          `UPDATE purchase_orders
+              SET po_number = $2, po_date = $3, vendor_name = $4, document_total_paise = $5,
+                  extraction_method = 'ocr', extraction_note = $6, updated_at = now()
+            WHERE id = $1`,
+          [id, header.poNumber, header.poDate, header.vendorName, header.documentTotalPaise, extracted.note],
+        );
+        await c.query('DELETE FROM po_line_items WHERE po_id = $1', [id]);
+        await this.insertLines(c, id, lines);
+      });
+    } catch (err) {
+      if (isDuplicatePoNumber(err)) throw duplicateError(header.poNumber);
+      throw err;
+    }
+    return this.getDetail(user, id);
+  }
+
   // ───────────────────────── edit ─────────────────────────
 
   async update(user: AuthUser, id: string, dto: UpdatePoDto) {
@@ -205,8 +234,8 @@ export class PoService {
       vendorName: clean(dto.vendorName),
       documentTotalPaise: blank(dto.documentTotal) ? null : parseMoneyToPaise(dto.documentTotal),
     };
-    if (!blank(dto.poDate) && !header.poDate) issues.push(bad('poDate', 'Use a real date, e.g. 15-11-2026.'));
-    if (!blank(dto.documentTotal) && header.documentTotalPaise === null) issues.push(bad('documentTotal', 'Enter an amount like 124500.00.'));
+    if (!blank(dto.poDate) && !header.poDate) issues.push(bad('poDate', 'Invalid date. Use DD-MM-YYYY.'));
+    if (!blank(dto.documentTotal) && header.documentTotalPaise === null) issues.push(bad('documentTotal', 'Invalid amount.'));
 
     const lines: ParsedLine[] = dto.lineItems.map((li, i) => {
       const parsed = {
@@ -216,9 +245,9 @@ export class PoService {
         unitPricePaise: blank(li.unitPrice) ? null : parseMoneyToPaise(li.unitPrice),
         lineTotalPaise: blank(li.lineTotal) ? null : parseMoneyToPaise(li.lineTotal),
       };
-      if (!blank(li.quantity) && parsed.quantityMilli === null) issues.push(bad(`lineItems.${i}.quantity`, `Line ${i + 1}: enter a number (up to 3 decimals).`));
-      if (!blank(li.unitPrice) && parsed.unitPricePaise === null) issues.push(bad(`lineItems.${i}.unitPrice`, `Line ${i + 1}: enter an amount like 120.00.`));
-      if (!blank(li.lineTotal) && parsed.lineTotalPaise === null) issues.push(bad(`lineItems.${i}.lineTotal`, `Line ${i + 1}: enter an amount like 60000.00.`));
+      if (!blank(li.quantity) && parsed.quantityMilli === null) issues.push(bad(`lineItems.${i}.quantity`, `Line ${i + 1}: invalid quantity.`));
+      if (!blank(li.unitPrice) && parsed.unitPricePaise === null) issues.push(bad(`lineItems.${i}.unitPrice`, `Line ${i + 1}: invalid unit price.`));
+      if (!blank(li.lineTotal) && parsed.lineTotalPaise === null) issues.push(bad(`lineItems.${i}.lineTotal`, `Line ${i + 1}: invalid line total.`));
       return parsed;
     });
     if (issues.length) {
@@ -468,6 +497,24 @@ export class PoService {
   }
 }
 
+/** Raw strings from a reader (text layer or OCR) → normalised values; unparseable → null. */
+function parseExtracted(extracted: ExtractedPo) {
+  const header = {
+    poNumber: normalisePoNumber(extracted.poNumber),
+    poDate: parseDateToIso(extracted.poDate),
+    vendorName: clean(extracted.vendorName),
+    documentTotalPaise: parseMoneyToPaise(extracted.documentTotal),
+  };
+  const lines: ParsedLine[] = extracted.lineItems.map((li) => ({
+    sku: clean(li.sku),
+    description: clean(li.description),
+    quantityMilli: parseQuantityToMilli(li.quantity),
+    unitPricePaise: parseMoneyToPaise(li.unitPrice),
+    lineTotalPaise: parseMoneyToPaise(li.lineTotal),
+  }));
+  return { header, lines };
+}
+
 function toCheckInput(po: PoRow, lines: ParsedLine[]): PoForCheck {
   return {
     poNumber: po.po_number,
@@ -489,7 +536,7 @@ function isDuplicatePoNumber(err: unknown): boolean {
 /** CHECK 5 — says the number exists, never whose PO it is or what's in it. */
 function duplicateError(poNumber: string | null) {
   return new ConflictException({
-    message: `PO number ${poNumber} already exists. Duplicate POs cannot be entered.`,
+    message: `PO number ${poNumber} already exists.`,
     issues: [{ field: 'poNumber', code: 'duplicate', message: `PO number ${poNumber} already exists.` }],
   });
 }

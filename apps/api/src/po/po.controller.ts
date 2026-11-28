@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types';
 import { CurrentUser, Roles } from '../auth/decorators';
-import { CreatePoDto, CreateUploadDto, ListQueryDto, RejectDto, UpdatePoDto } from './po.dto';
+import { ApplyOcrDto, CreatePoDto,CreateUploadDto, ListQueryDto, RejectDto, UpdatePoDto } from './po.dto';
 import { PoService } from './po.service';
 
 /**
@@ -47,6 +47,14 @@ export class PoController {
   @Roles('CREATOR')
   update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePoDto) {
     return this.pos.update(user, id, dto);
+  }
+
+  /** OCR words recognised in the browser for an unreadable PDF → parsed into the PO. */
+  @Post(':id/ocr')
+  @Roles('CREATOR')
+  @HttpCode(200)
+  ocr(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ApplyOcrDto) {
+    return this.pos.applyOcr(user, id, dto.pages);
   }
 
   @Post(':id/submit')

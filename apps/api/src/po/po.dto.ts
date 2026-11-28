@@ -3,7 +3,10 @@ import {
   ArrayMaxSize,
   IsArray,
   IsIn,
+  IsNumber,
   IsOptional,
+  Max,
+  Min,
   IsString,
   Matches,
   MaxLength,
@@ -47,6 +50,35 @@ export class CreatePoDto {
   filePath!: string;
 
   @IsString() @MaxLength(255) fileName!: string;
+}
+
+/** One word recognised by OCR in the browser, in PDF points (origin top-left). */
+export class OcrWordDto {
+  @IsString() @MaxLength(100) text!: string;
+  @IsNumber() @Min(0) @Max(5000) x!: number;
+  @IsNumber() @Min(0) @Max(5000) y!: number;
+  @IsNumber() @Min(0) @Max(5000) w!: number;
+  @IsNumber() @Min(0) @Max(5000) h!: number;
+  @IsNumber() @Min(0) @Max(100) conf!: number;
+}
+
+export class OcrPageDto {
+  @IsNumber() @Min(1) @Max(5000) width!: number;
+  @IsNumber() @Min(1) @Max(5000) height!: number;
+
+  @IsArray()
+  @ArrayMaxSize(5000)
+  @ValidateNested({ each: true })
+  @Type(() => OcrWordDto)
+  words!: OcrWordDto[];
+}
+
+export class ApplyOcrDto {
+  @IsArray()
+  @ArrayMaxSize(5)
+  @ValidateNested({ each: true })
+  @Type(() => OcrPageDto)
+  pages!: OcrPageDto[];
 }
 
 export class RejectDto {

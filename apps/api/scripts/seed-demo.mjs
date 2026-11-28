@@ -9,10 +9,10 @@
  * Result:
  *   PO-2026-001  creator1   APPROVED   sample_1 (read from PDF, approved by approver1)
  *   PO-2026-003  creator2   DRAFT      sample_2 (read from PDF, total mismatch flagged → can't submit)
- *   PO-2026-005  creator1   SUBMITTED  sample_4 (garbled → typed in by hand), waiting for approver
+ *   (no number)  creator1   DRAFT      sample_4 (garbled text layer) — press "Run OCR" to read it as PO-2026-005
  *   PO-2026-007  creator2   REJECTED   self-made PDF, rejected by approver1 with a reason
  *   PO-2026-008  lead1      SUBMITTED  self-made PDF; lead1 can't approve it, approver1 can
- *   PO-2026-009  creator1   DRAFT      self-made PDF, all checks pass, ready to submit
+ *   PO-2026-009  creator1   SUBMITTED  self-made PDF, waiting for approver
  * sample_3 is deliberately not loaded: uploading it shows the duplicate check (PO-2026-001).
  */
 import { readFileSync } from 'node:fs';
@@ -68,21 +68,9 @@ console.log('  PO-2026-001 submitted and approved');
 const p003 = await upload(c2, 'sample_2_mismatch.pdf');
 console.log(`  PO-2026-003 left as DRAFT (${p003.checks.issues.map((i) => i.code).join(', ')})`);
 
-const p005 = await upload(c1, 'sample_4_garbled.pdf');
-await call(c1, 'PUT', `/api/pos/${p005.id}`, {
-  poNumber: 'PO-2026-005',
-  poDate: '22/11/2026',
-  vendorName: 'Green Leaf Naturals',
-  documentTotal: 'Rs. 1,91,400.00',
-  lineItems: [
-    { sku: 'HY-305', description: 'Niacinamide Face Toner 150ml', quantity: '600', unitPrice: '88.00', lineTotal: '52,800.00' },
-    { sku: 'HY-311', description: 'Ceramide Moisturiser 50g', quantity: '450', unitPrice: '132.00', lineTotal: '59,400.00' },
-    { sku: 'MC-042', description: 'Coffee Lip Balm 4.5g', quantity: '1,200', unitPrice: '28.50', lineTotal: '34,200.00' },
-    { sku: 'HY-320', description: 'Hyaluronic Sheet Mask 25ml', quantity: '1,000', unitPrice: '45.00', lineTotal: '45,000.00' },
-  ],
-});
-await submit(c1, p005);
-console.log('  PO-2026-005 typed in by hand and submitted');
+// Left unread on purpose: open it as creator1 and press "Run OCR" (browser OCR fills PO-2026-005).
+await upload(c1, 'sample_4_garbled.pdf');
+console.log('  sample_4 left as an unread DRAFT for the OCR demo');
 
 const p007 = await upload(c2, 'extra-pos/po_2026_007_packaging.pdf');
 await submit(c2, p007);
@@ -93,7 +81,8 @@ const p008 = await upload(ld, 'extra-pos/po_2026_008_bottles.pdf');
 await submit(ld, p008);
 console.log('  PO-2026-008 submitted by lead1');
 
-await upload(c1, 'extra-pos/po_2026_009_finished_goods.pdf');
-console.log('  PO-2026-009 left as DRAFT, ready to submit');
+const p009 = await upload(c1, 'extra-pos/po_2026_009_finished_goods.pdf');
+await submit(c1, p009);
+console.log('  PO-2026-009 submitted by creator1');
 
 console.log('Done.');

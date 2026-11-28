@@ -21,10 +21,10 @@ A small internal web app that replaces the inbox-and-spreadsheet PO process. Cre
 |---|---|---|---|
 | PO-2026-001 | creator1 | Approved | `sample_1`, read from the PDF, with its full history |
 | PO-2026-003 | creator2 | Draft | `sample_2`: the total mismatch is flagged, so it can't be submitted |
-| PO-2026-005 | creator1 | Submitted | `sample_4`: garbled text layer, so the details were typed in by hand |
+| *(no number yet)* | creator1 | Draft | `sample_4`: its text layer is garbled, so nothing was filled in. **Open it and press "Run OCR"**; it fills in as PO-2026-005 in a few seconds. |
 | PO-2026-007 | creator2 | Rejected | Self-made PDF, rejected with a reason; the creator can fix it and resubmit |
 | PO-2026-008 | lead1 | Submitted | lead1 can't approve this PO; approver1 can |
-| PO-2026-009 | creator1 | Draft | Self-made PDF; all checks pass and it is ready to submit |
+| PO-2026-009 | creator1 | Submitted | Self-made PDF, waiting for approval |
 
 To see the duplicate check, upload `docs/sample_3_resent.pdf` as any creator. It is refused because PO-2026-001 already exists.
 
@@ -33,9 +33,9 @@ To see the duplicate check, upload `docs/sample_3_resent.pdf` as any creator. It
 - **Core A:** login (bcrypt), roles, the full status flow with resubmit, all 7 server rules, atomic approve, and append-only history.
 - **Core B:** Vercel → Render → Supabase Postgres, PDFs in a private Supabase Storage bucket, `/health`, structured logs, and secrets in env vars.
 - **Part 1, L1 and L2 both work.** Header fields, total and line items are read from digital PDFs. All 5 checks run on the server, and failed fields are highlighted in an editable form.
-- **Results on the provided samples:** sample 1 is read fully, including a wrapped description. Sample 2's mismatch is flagged and submit is blocked. Sample 3 is refused as a duplicate. Sample 4 is detected as garbled and switches to manual entry.
+- **Results on the provided samples:** sample 1 is read fully, including a wrapped description. Sample 2's mismatch is flagged and submit is blocked. Sample 3 is refused as a duplicate. Sample 4 is detected as garbled, and then **read correctly with OCR**: all header fields and 4 line items, with the totals matching and every check passing.
 - **Self-made PDFs** (in `docs/extra-pos/`) use labels and formats not in the samples: `Order No.`, `Supplier`, `Item Code`/`Rate` columns, `Rs.`, `18/11/2026`, `Total Amount`. All are read correctly.
-- **OCR is not done.** See the section below for how I would add it.
+- **Optional OCR challenge: done.** It runs in the browser and is described below.
 
 ## Architecture and request journey
 
@@ -69,22 +69,34 @@ Counting text is not enough: `sample_4` has plenty of text, but it is all junk c
 1. Fewer than 30 non-space characters → **no text layer** (a scan).
 2. Less than **85 %** "normal" characters (letters, digits, common punctuation, ₹), or fewer than two PO words (PO, total, qty, vendor…) → **garbled**. Sample 4 scores 11 %.
 
-In both cases the user sees a clear message and an **empty form to fill in by hand** (`extraction_method = manual`). The form is never filled with garbage. All values, parsed or typed, go through the same parsers and checks.
+In both cases the user sees a clear message and an **empty form** (`extraction_method = manual`). The form is never filled with garbage. The user can type the details, or press **Run OCR**.
 
-**How I would add OCR:**
-1. Render each page to an image (pdf.js or `pdftoppm`).
-2. Straighten and clean it up (deskew, binarise).
-3. Run Tesseract (`tesseract.js`, `eng`), which gives words with bounding boxes.
-4. Build the same positioned-lines structure the text-layer reader produces, so the **existing parser runs unchanged**. Its unit tests already cover sample 4's boxed-grid template.
-5. Save `extraction_method = ocr` and highlight low-confidence words.
+### OCR (the optional challenge)
 
-Typical OCR mistakes are 0/O, 1/l/I, 5/S, 8/B, a dropped decimal point, `,` vs `.`, and ₹ read as `2`. The line maths and PO maths checks catch most misread numbers. A misread SKU or vendor name is *not* caught, so OCR'd POs always need human review. Sending supplier documents to a cloud OCR or LLM is a data-sharing decision for PEP Brands; local Tesseract avoids that question.
+The server only has 0.1 CPU (Render's free tier), so OCR runs **in the browser**. That takes about 4–5 seconds for sample 4 on a laptop.
+1. [`ocr.ts`](apps/web/src/lib/ocr.ts) draws each page with **pdf.js** at about 216 dpi and reads it with **tesseract.js** in a Web Worker. The PDF never goes to a third-party service; the browser only downloads the OCR engine.
+2. **Two passes**, because each catches what the other misses:
+   - The page as drawn, with Tesseract's automatic layout, catches boxed totals and header fields.
+   - A **black-and-white** copy in *sparse-text* mode catches shaded table headers and cell values. Tesseract skips text on a grey background.
+
+   The results are merged by word position, so nothing is counted twice.
+3. The browser sends only the **words and their positions** to `POST /api/pos/:id/ocr`. The server checks the same rules as editing (owner only, DRAFT or REJECTED only, and only for PDFs whose text layer was unreadable).
+4. [`ocr-lines.ts`](apps/api/src/extraction/ocr-lines.ts) joins words into the same positioned lines the text-layer reader produces. It also fixes typical OCR slips **inside numbers only**, such as `6OO` → `600` and `l,200` → `1,200`. Words like `HY-305` are never changed. Then the **same parser and the same checks** run, and the PO is saved as `extraction_method = ocr` with its average confidence and count of unclear words.
+
+**Where OCR fails, and what catches it:**
+- Misread digits, a dropped decimal point, or `,` vs `.` → caught by the line maths and PO maths checks (qty × price, and the sum of lines vs the total).
+- A misread SKU, description or vendor name → **not caught**. That's why the form says to compare every value with the PDF.
+- A tilted or blurred phone photo → lower confidence and missing fields, which show as "required" so the user fills them in.
+
+OCR text is treated like typed input: the server re-runs every check on submit.
+
+Using cloud OCR or an LLM instead would mean sending supplier documents to a third party. That's a decision for PEP Brands; browser Tesseract avoids it.
 
 **Messy input handled:**
 - PO number labels: `PO Number`, `P.O. #`, `Order No.`, `Purchase Order No.`
 - Dates: `15-11-2026`, `15/11/2026`, `15.11.2026`, `15 Nov 2026`
 - Money: `₹1,24,500.00`, `Rs. 124500`, `INR 1,24,500`, `124,500`, `124500/-`
-- Quantities with commas, wrapped descriptions, an extra `Sr.` column, and values placed below their label in boxed headers
+- Quantities with commas, wrapped descriptions, an extra `Sr.` column, and values placed below their label in boxed headers (sample 4's template, via OCR)
 
 **Not handled yet:**
 - Tables with no header row
@@ -98,19 +110,19 @@ Typical OCR mistakes are 0/O, 1/l/I, 5/S, 8/B, a dropped decimal point, `,` vs `
 |---|---|---|
 | No or invalid session | **401** | Global `AuthGuard` [auth.guard.ts:24](apps/api/src/auth/auth.guard.ts#L24), registered as `APP_GUARD` [auth.module.ts:26](apps/api/src/auth/auth.module.ts#L26). Every route is protected by default; only login, logout and `/health` are `@Public()`. |
 | Wrong role (e.g. a Creator calls approve) | **403** | `RolesGuard` [roles.guard.ts:24](apps/api/src/auth/roles.guard.ts#L24), driven by `@Roles(...)` on each route in [po.controller.ts](apps/api/src/po/po.controller.ts) |
-| Opening, editing or submitting **another creator's PO** | **404** | `loadVisible` [po.service.ts:104](apps/api/src/po/po.service.ts#L104). The visibility rule is in the SQL `WHERE`: the creator, or an Approver once the PO has left DRAFT. |
-| Approving or rejecting **your own** PO (even `lead1`) | **403** | `created_by <> me` inside the update [po.service.ts:296](apps/api/src/po/po.service.ts#L296); the error is chosen at [:303](apps/api/src/po/po.service.ts#L303) |
-| Approver editing a PO | **403** | `@Roles('CREATOR')` on `PUT`, plus the owner check [po.service.ts:118](apps/api/src/po/po.service.ts#L118) |
-| Editing a SUBMITTED/APPROVED PO, second approve, approving a non-SUBMITTED PO | **409** | [po.service.ts:121](apps/api/src/po/po.service.ts#L121), [:305](apps/api/src/po/po.service.ts#L305) |
-| Reject without a reason | **400** | DTO validation, then a trim check [po.service.ts:287](apps/api/src/po/po.service.ts#L287) |
-| Submit while checks fail | **422** with field paths | [po.service.ts:258](apps/api/src/po/po.service.ts#L258) |
-| Duplicate PO number | **409**, without saying whose PO it is | `UNIQUE` in [001_init.sql](apps/api/db/migrations/001_init.sql#L22), mapped at [po.service.ts:490](apps/api/src/po/po.service.ts#L490) |
+| Opening, editing, submitting or OCR-ing **another creator's PO** | **404** | `loadVisible` [po.service.ts:105](apps/api/src/po/po.service.ts#L105). The visibility rule is in the SQL `WHERE`: the creator, or an Approver once the PO has left DRAFT. |
+| Approving or rejecting **your own** PO (even `lead1`) | **403** | `created_by <> me` inside the update [po.service.ts:325](apps/api/src/po/po.service.ts#L325); the error is chosen at [:332](apps/api/src/po/po.service.ts#L332) |
+| Approver editing a PO or running OCR | **403** | `@Roles('CREATOR')` on `PUT` and `/ocr`, plus the owner check [po.service.ts:119](apps/api/src/po/po.service.ts#L119) |
+| Editing a SUBMITTED/APPROVED PO, second approve, approving a non-SUBMITTED PO, OCR on a PO whose text layer was readable | **409** | [po.service.ts:122](apps/api/src/po/po.service.ts#L122), [:334](apps/api/src/po/po.service.ts#L334), [:206](apps/api/src/po/po.service.ts#L206) |
+| Reject without a reason | **400** | DTO validation, then a trim check [po.service.ts:316](apps/api/src/po/po.service.ts#L316) |
+| Submit while checks fail | **422** with field paths | [po.service.ts:287](apps/api/src/po/po.service.ts#L287) |
+| Duplicate PO number (upload, edit or OCR) | **409**, without saying whose PO it is | `UNIQUE` in [001_init.sql](apps/api/db/migrations/001_init.sql#L22), mapped at [po.service.ts:537](apps/api/src/po/po.service.ts#L537) |
 
 **Why 404 for other creators' POs:** a 403 would confirm that the ID exists. With 404, guessing IDs tells an attacker nothing. Approving your own PO is a **403** because there you can legitimately see the PO; it is the action that is forbidden.
 
 **History is append-only in the database itself.** A trigger rejects `UPDATE`/`DELETE` on `po_actions` ([001_init.sql:67](apps/api/db/migrations/001_init.sql#L67)), and the API has no edit or delete routes. **Row-level security is on with no policies**, so Supabase's auto-generated REST API cannot touch the tables; only this backend can.
 
-**All rules are tested over plain HTTP** (like curl): `npm run test:rules` makes 60 checks covering every rule above, including two approvals at the same moment.
+**All rules are tested over plain HTTP** (like curl): `npm run test:rules` makes 65 checks covering every rule above, including two approvals at the same moment and the OCR endpoint.
 
 ## Running locally
 
@@ -131,8 +143,8 @@ cd apps/web && npm install && npm run dev
 
 | Command | What it does |
 |---|---|
-| `npx jest` | 61 unit tests: money, date and quantity parsing, the checks, the PDF parser, readability |
-| `npm run test:rules` | 60 end-to-end checks over HTTP (`BASE_URL` sets the target) |
+| `npx jest` | 72 unit tests: money, date and quantity parsing, the checks, the PDF parser, readability, turning OCR words into lines and fixing OCR digit slips |
+| `npm run test:rules` | 65 end-to-end checks over HTTP (`BASE_URL` sets the target) |
 | `npm run build && node scripts/extract-samples.mjs` | Runs the PDF reader on every sample |
 | `npm run db:reset-pos -- --yes && npm run seed:demo` | Reloads the demo data |
 
@@ -162,13 +174,13 @@ cd apps/web && npm install && npm run dev
 - **PDF reading:** `unpdf` (pdf.js) text items with x/y positions. Table columns come from the header row's positions.
 - **Libraries:**
   - Backend: NestJS 11, `@nestjs/jwt`, `class-validator`, `@supabase/supabase-js`, Jest.
-  - Frontend: Next.js 15, Tailwind CSS 4, `lucide-react`, `next-themes`, Inter.
+  - Frontend: Next.js 15, Tailwind CSS 4, `lucide-react`, `next-themes`, Inter, plus `pdfjs-dist` and `tesseract.js` for OCR.
   - Starter templates: `create-next-app` and `nest new`; nothing else.
 - **AI use:** built with Claude Code in a single session. The unedited transcript is in [`/ai-session/`](ai-session/).
 
 ## Known limitations and next steps
 
-- **No OCR.** Scans need manual entry. OCR is the next step, as described above.
+- **OCR runs in the browser**, so it depends on the user's device and reads at most 3 pages. It has no deskew step yet, so tilted phone photos read poorly. A server-side OCR worker on a bigger machine would remove both limits.
 - **The parser is rule-based.** An unusual layout, such as a vendor name only in a logo or a table with no headers, leaves fields empty for the user to fill. Fields are never guessed.
 - **Security hardening still to do:**
   - No login rate limiting.
