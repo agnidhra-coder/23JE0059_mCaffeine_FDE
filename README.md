@@ -10,7 +10,7 @@ A small internal web app that replaces the inbox-and-spreadsheet PO process. Cre
 
 | Username | Role | Password |
 |---|---|---|
-| `creator1` | Creator | `PASSWORD_HERE` |
+| `creator1` | Creator | `oucEfB1e5Ux` |
 | `creator2` | Creator | same |
 | `approver1` | Approver | same |
 | `lead1` | Creator + Approver | same |
