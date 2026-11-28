@@ -1,9 +1,9 @@
 "use client";
 
-import { AlertCircle, FileText, Inbox, RefreshCw } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, FileText, Inbox, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "@/components/session";
 import { Alert, Button, cx, StatusBadge } from "@/components/ui";
 import { UploadButton } from "@/components/upload-button";
@@ -36,7 +36,7 @@ function PoList() {
     setError(null);
     const q = new URLSearchParams({ scope });
     if (status !== "ALL") q.set("status", status);
-    api<{ items: PoSummary[] }>(`/api/pos?${q}`)
+    return api<{ items: PoSummary[] }>(`/api/pos?${q}`)
       .then((r) => setItems(r.items))
       .catch((e: ApiError) => setError(e.message));
   }, [scope, status]);
@@ -52,6 +52,15 @@ function PoList() {
     if (s !== "ALL") q.set("status", s);
     router.replace(`/pos?${q}`);
   };
+
+  // Sorting happens in the browser (the list is already loaded, max 500 rows).
+  // Default: newest Submitted (review queue) / Last updated (My POs) first.
+  const timeKey: SortKey = scope === "review" ? "submittedAt" : "updatedAt";
+  const [sortState, setSortState] = useState<{ scope: Scope; key: SortKey; dir: SortDir } | null>(null);
+  const sort = sortState?.scope === scope ? sortState : { scope, key: timeKey, dir: "desc" as SortDir };
+  const toggleSort = (key: SortKey) =>
+    setSortState({ scope, key, dir: sort.key === key ? (sort.dir === "asc" ? "desc" : "asc") : "asc" });
+  const sorted = useMemo(() => (items ? sortPos(items, sort.key, sort.dir) : null), [items, sort.key, sort.dir]);
 
   const waiting = scope === "review" && items ? items.filter((p) => p.status === "SUBMITTED" && !p.isMine).length : 0;
   const statuses = scope === "review" ? STATUSES.filter((s) => s !== "DRAFT") : STATUSES;
@@ -70,7 +79,7 @@ function PoList() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="ghost" icon={<RefreshCw className="size-4" />} onClick={load}>Refresh</Button>
+          <RefreshButton onRefresh={load} />
           {isCreator && <UploadButton onError={setUploadError} />}
         </div>
       </div>
@@ -105,14 +114,14 @@ function PoList() {
         <table className="w-full text-sm">
           <thead className="border-b border-line text-left text-xs text-muted">
             <tr>
-              <th className="px-4 py-2.5 font-medium">PO number</th>
-              <th className="px-4 py-2.5 font-medium">Vendor</th>
-              <th className="px-4 py-2.5 font-medium">PO date</th>
-              <th className="px-4 py-2.5 text-right font-medium">Total</th>
-              <th className="px-4 py-2.5 text-right font-medium">Lines</th>
-              {scope === "review" && <th className="px-4 py-2.5 font-medium">Created by</th>}
-              <th className="px-4 py-2.5 font-medium">Status</th>
-              <th className="px-4 py-2.5 font-medium">{scope === "review" ? "Submitted" : "Last updated"}</th>
+              <SortHeader k="poNumber" sort={sort} onSort={toggleSort}>PO number</SortHeader>
+              <SortHeader k="vendorName" sort={sort} onSort={toggleSort}>Vendor</SortHeader>
+              <SortHeader k="poDate" sort={sort} onSort={toggleSort}>PO date</SortHeader>
+              <SortHeader k="documentTotal" sort={sort} onSort={toggleSort} align="right">Total</SortHeader>
+              <SortHeader k="lineCount" sort={sort} onSort={toggleSort} align="right">Lines</SortHeader>
+              {scope === "review" && <SortHeader k="createdBy" sort={sort} onSort={toggleSort}>Created by</SortHeader>}
+              <SortHeader k="status" sort={sort} onSort={toggleSort}>Status</SortHeader>
+              <SortHeader k={timeKey} sort={sort} onSort={toggleSort}>{scope === "review" ? "Submitted" : "Last updated"}</SortHeader>
             </tr>
           </thead>
           <tbody>
@@ -127,7 +136,7 @@ function PoList() {
                 </td>
               </tr>
             )}
-            {items?.map((p) => (
+            {sorted?.map((p) => (
               <tr key={p.id} className="border-b border-line last:border-0 hover:bg-surface-2">
                 <td className="px-4 py-3">
                   <Link href={`/pos/${p.id}`} className="flex items-center gap-2 font-medium hover:text-accent">
@@ -153,6 +162,88 @@ function PoList() {
         </table>
       </div>
     </div>
+  );
+}
+
+type SortKey = "poNumber" | "vendorName" | "poDate" | "documentTotal" | "lineCount" | "createdBy" | "status" | "submittedAt" | "updatedAt";
+type SortDir = "asc" | "desc";
+
+const STATUS_ORDER: Record<PoStatus, number> = { DRAFT: 0, SUBMITTED: 1, APPROVED: 2, REJECTED: 3 };
+const text = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/** Empty values always go last, whichever direction. */
+function sortPos(items: PoSummary[], key: SortKey, dir: SortDir): PoSummary[] {
+  const value = (p: PoSummary): string | number | null => {
+    switch (key) {
+      case "documentTotal": return p.documentTotal === null ? null : Number(p.documentTotal);
+      case "lineCount": return p.lineCount;
+      case "status": return STATUS_ORDER[p.status];
+      case "submittedAt": return p.submittedAt ? Date.parse(p.submittedAt) : null;
+      case "updatedAt": return Date.parse(p.updatedAt);
+      default: return p[key] ?? null; // poNumber, vendorName, poDate (ISO sorts as text), createdBy
+    }
+  };
+  const sign = dir === "asc" ? 1 : -1;
+  return [...items].sort((a, b) => {
+    const va = value(a);
+    const vb = value(b);
+    if (va === null || vb === null) return va === vb ? 0 : va === null ? 1 : -1;
+    const c = typeof va === "number" && typeof vb === "number" ? va - vb : text.compare(String(va), String(vb));
+    return c * sign;
+  });
+}
+
+function SortHeader({
+  k, sort, onSort, align = "left", children,
+}: { k: SortKey; sort: { key: SortKey; dir: SortDir }; onSort: (k: SortKey) => void; align?: "left" | "right"; children: React.ReactNode }) {
+  const active = sort.key === k;
+  const Icon = sort.dir === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <th className="px-4 py-2.5 font-medium" aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+      {/* Arrow only on the active column: after the label, or before it on right-aligned (number) columns. */}
+      <button
+        type="button"
+        onClick={() => onSort(k)}
+        className={cx(
+          "inline-flex items-center gap-1 hover:text-fg",
+          align === "right" && "w-full flex-row-reverse",
+          active && "text-fg",
+        )}
+      >
+        {children}
+        {/* Always rendered so the column keeps its width; hidden unless this column is sorted. */}
+        <Icon aria-hidden className={cx("size-3.5 shrink-0", !active && "invisible")} />
+      </button>
+    </th>
+  );
+}
+
+/** Refresh → Refreshing (icon spins) → Refreshed (icon still) → back to Refresh. */
+function RefreshButton({ onRefresh }: { onRefresh: () => Promise<unknown> }) {
+  const [state, setState] = useState<"idle" | "refreshing" | "refreshed">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+
+  async function run() {
+    if (timer.current) clearTimeout(timer.current);
+    setState("refreshing");
+    // Spin for at least 600 ms so a fast response still reads as "refreshing".
+    await Promise.all([onRefresh(), new Promise((r) => setTimeout(r, 600))]);
+    setState("refreshed");
+    timer.current = setTimeout(() => setState("idle"), 2000);
+  }
+
+  return (
+    <Button
+      variant="ghost"
+      disabled={state === "refreshing"}
+      onClick={run}
+      aria-live="polite"
+      icon={<RefreshCw className={cx("size-4", state === "refreshing" && "animate-spin")} />}
+      className="min-w-32 justify-start disabled:opacity-100"
+    >
+      {state === "refreshing" ? "Refreshing" : state === "refreshed" ? "Refreshed" : "Refresh"}
+    </Button>
   );
 }
 

@@ -31,6 +31,22 @@ const toForm = (po: PoDetail): FormState => ({
 const EMPTY_LINE = { sku: "", description: "", quantity: "", unitPrice: "", lineTotal: "" };
 
 /**
+ * Date mask: keeps digits only and shows them as DD-MM-YYYY while typing.
+ * A dash is added as soon as the day or month is complete ("22" → "22-"),
+ * but not while deleting, so backspace works normally. Pasting "15/11/2026"
+ * or "15.11.2026" becomes "15-11-2026".
+ */
+export function maskDate(next: string, prev: string): string {
+  const d = next.replace(/\D/g, "").slice(0, 8);
+  let out = d.slice(0, 2);
+  if (d.length > 2) out += "-" + d.slice(2, 4);
+  if (d.length > 4) out += "-" + d.slice(4, 8);
+  const typing = next.length > prev.length;
+  if (typing && (d.length === 2 || d.length === 4)) out += "-";
+  return out;
+}
+
+/**
  * The review form. Every value is re-validated by the server on save and
  * again on submit; failed fields come back with a field path
  * ("lineItems.2.lineTotal") and are highlighted here.
@@ -129,7 +145,14 @@ export function PoEditor({ po, onChange }: { po: PoDetail; onChange: (po: PoDeta
             <Input value={form.poNumber} invalid={!!err("poNumber")} onChange={(e) => setHeader("poNumber", e.target.value)} placeholder="e.g. PO-2026-001" />
           </Field>
           <Field label="PO date (DD-MM-YYYY)" error={err("poDate")}>
-            <Input value={form.poDate} invalid={!!err("poDate")} onChange={(e) => setHeader("poDate", e.target.value)} placeholder="e.g. 15-11-2026" />
+            <Input
+              value={form.poDate}
+              invalid={!!err("poDate")}
+              onChange={(e) => setHeader("poDate", maskDate(e.target.value, form.poDate))}
+              placeholder="DD-MM-YYYY"
+              inputMode="numeric"
+              maxLength={10}
+            />
           </Field>
           <Field label="Vendor" error={err("vendorName")}>
             <Input value={form.vendorName} invalid={!!err("vendorName")} onChange={(e) => setHeader("vendorName", e.target.value)} placeholder="e.g. ABC Industries" />
